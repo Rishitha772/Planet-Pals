@@ -105,12 +105,12 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ onSave }) => {
           <div className="flex items-center gap-3">
             <img 
               src={logoImg} 
-              alt="Planet Pals Logo" 
+              alt="Re:Play Logo" 
               className="w-16 h-16 rounded-2xl object-cover border-2 border-emerald-300 shadow-sm"
               referrerPolicy="no-referrer"
             />
             <div>
-              <h1 className="font-display font-black text-2xl text-emerald-700 leading-tight">Planet Pals</h1>
+              <h1 className="font-display font-black text-2xl text-emerald-700 leading-tight">Re:Play</h1>
               <p className="text-xs font-semibold text-emerald-600 italic">"Little Hands, Big Impact."</p>
             </div>
           </div>
@@ -226,7 +226,7 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ onSave }) => {
         </div>
 
         <div className="text-center text-[10px] text-gray-400 mt-4 font-semibold">
-          Planet Pals © 2026 • Eco-Sorting For Kids & Parents
+          Re:Play © 2026 • Eco-Sorting For Kids & Parents
         </div>
       </motion.div>
       

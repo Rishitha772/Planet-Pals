@@ -1,7 +1,11 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Profile, ScanHistoryItem, WasteCategory, Badge, ScanResult } from "./types";
 import { ProfileSetup } from "./components/ProfileSetup";
+import { SplashScreen } from "./components/SplashScreen";
 import { directoryCategories, directoryItems } from "./data/directoryData";
+import { REWARD_PRODUCTS } from "./data/rewardsData";
+import { RecycleCta, ReuseCta, CompostSuggestion } from "./components/CtaSections";
+import { LeaderboardView } from "./components/LeaderboardView";
 import {
   Camera,
   Award,
@@ -20,7 +24,9 @@ import {
   ThumbsDown,
   Gift,
   Copy,
-  Volume2
+  Volume2,
+  Trophy,
+  Clock
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import logoImg from "./assets/images/planet_pals_logo_1782969002866.jpg";
@@ -220,7 +226,15 @@ const Confetti: React.FC = () => {
   );
 };
 
+const formatActiveTime = (totalSecs: number) => {
+  const h = Math.floor(totalSecs / 3600);
+  const m = Math.floor((totalSecs % 3600) / 60);
+  return `${h}h ${m}m`;
+};
+
 export default function App() {
+  const [showSplash, setShowSplash] = useState(true);
+
   // Load state from localStorage
   const [profile, setProfile] = useState<Profile | null>(() => {
     const saved = localStorage.getItem("planetpals_profile") || localStorage.getItem("ecosprout_profile");
@@ -248,7 +262,54 @@ export default function App() {
   });
 
   // Current navigation tab
-  const [activeTab, setActiveTab] = useState<"scan" | "progress" | "directory" | "dashboard">("scan");
+  const [activeTab, setActiveTab] = useState<"scan" | "progress" | "leaderboard" | "directory" | "dashboard">("scan");
+
+  // New gamification states
+  const [loginStreak, setLoginStreak] = useState<number>(() => {
+    const saved = localStorage.getItem("replay_login_streak");
+    return saved ? parseInt(saved, 10) : 1;
+  });
+
+  const [scanStreak, setScanStreak] = useState<number>(() => {
+    const saved = localStorage.getItem("replay_scan_streak");
+    return saved ? parseInt(saved, 10) : 0;
+  });
+
+  // Active session tracking states
+  const [isTabActive, setIsTabActive] = useState(true);
+
+  const [totalActiveSeconds, setTotalActiveSeconds] = useState<number>(() => {
+    const saved = localStorage.getItem("replay_total_active_seconds");
+    return saved ? parseInt(saved, 10) : 0;
+  });
+
+  const [todayActiveSeconds, setTodayActiveSeconds] = useState<number>(() => {
+    const todayStr = new Date().toDateString();
+    const savedTodayStr = localStorage.getItem("replay_today_date");
+    if (savedTodayStr !== todayStr) {
+      localStorage.setItem("replay_today_date", todayStr);
+      localStorage.setItem("replay_today_active_seconds", "0");
+      return 0;
+    }
+    const saved = localStorage.getItem("replay_today_active_seconds");
+    return saved ? parseInt(saved, 10) : 0;
+  });
+
+  const [hoursAwarded, setHoursAwarded] = useState<number>(() => {
+    const saved = localStorage.getItem("replay_hours_awarded");
+    return saved ? parseInt(saved, 10) : 0;
+  });
+
+  // Floating point animation notices
+  interface PointNotice {
+    id: string;
+    text: string;
+  }
+  const [pointNotices, setPointNotices] = useState<PointNotice[]>([]);
+
+  // Rewards store internal tabs
+  const [rewardTab, setRewardTab] = useState<"redeem" | "my">("redeem");
+  const [rewardCat, setRewardCat] = useState<"all" | "toys" | "stationery" | "food">("all");
 
   // Camera & Upload state
   const [isScanning, setIsScanning] = useState(false);
@@ -311,6 +372,139 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem("planetpals_vouchers", JSON.stringify(vouchers));
   }, [vouchers]);
+
+  // Points update utility
+  const addPoints = (amount: number, reason: string) => {
+    if (amount > 0) {
+      setPoints((prev) => prev + amount);
+    }
+    const id = Math.random().toString(36).substring(2, 9);
+    setPointNotices((prev) => [...prev, { id, text: `+${amount} Eco Points! ${reason}` }]);
+    setTimeout(() => {
+      setPointNotices((prev) => prev.filter((item) => item.id !== id));
+    }, 2500);
+  };
+
+  const handleCompleteActivity = (earnedPoints: number, reason: string) => {
+    addPoints(earnedPoints, reason);
+    setShowCelebration(true);
+    setTimeout(() => setShowCelebration(false), 3000);
+  };
+
+  // Daily login streak & Session timer initialization
+  useEffect(() => {
+    if (!profile) return;
+    const lastLoginStr = localStorage.getItem("replay_last_login");
+    const todayStr = new Date().toDateString();
+    
+    if (lastLoginStr !== todayStr) {
+      localStorage.setItem("replay_last_login", todayStr);
+      const lastLogin = lastLoginStr ? new Date(lastLoginStr) : null;
+      let streak = parseInt(localStorage.getItem("replay_login_streak") || "0", 10);
+      const yesterday = new Date();
+      yesterday.setDate(yesterday.getDate() - 1);
+      
+      if (lastLogin && lastLogin.toDateString() === yesterday.toDateString()) {
+        const newStreak = streak + 1;
+        setLoginStreak(newStreak);
+        localStorage.setItem("replay_login_streak", newStreak.toString());
+        addPoints(20, "Daily Streak! 🔥");
+      } else {
+        const newStreak = 1;
+        setLoginStreak(newStreak);
+        localStorage.setItem("replay_login_streak", newStreak.toString());
+        addPoints(5, "Daily Login! ☀️");
+      }
+    }
+  }, [profile]);
+
+  // Set up tab visibility and activity listeners
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      setIsTabActive(!document.hidden);
+    };
+    const handleFocus = () => setIsTabActive(true);
+    const handleBlur = () => setIsTabActive(false);
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("focus", handleFocus);
+    window.addEventListener("blur", handleBlur);
+
+    // Initial check
+    setIsTabActive(!document.hidden);
+
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("focus", handleFocus);
+      window.removeEventListener("blur", handleBlur);
+    };
+  }, []);
+
+  // Persistent Active Session Timer
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (!isTabActive) return;
+
+      // Real-time Day change checking inside the timer to reset today's active seconds
+      const todayStr = new Date().toDateString();
+      const savedTodayStr = localStorage.getItem("replay_today_date");
+      if (savedTodayStr !== todayStr) {
+        localStorage.setItem("replay_today_date", todayStr);
+        localStorage.setItem("replay_today_active_seconds", "0");
+        setTodayActiveSeconds(0);
+      }
+
+      setTotalActiveSeconds((prevTotal) => {
+        const nextTotal = prevTotal + 1;
+        localStorage.setItem("replay_total_active_seconds", nextTotal.toString());
+
+        // Check if a new active hour is completed
+        const completedHours = Math.floor(nextTotal / 3600);
+        
+        // Retrieve latest awarded count from localStorage to avoid stale state issues in callback
+        const savedAwarded = parseInt(localStorage.getItem("replay_hours_awarded") || "0", 10);
+        
+        if (completedHours > savedAwarded) {
+          const hoursDiff = completedHours - savedAwarded;
+          const pointsToEarn = hoursDiff * 20;
+
+          // Award +20 points (per hour)
+          setPoints((pts) => {
+            const nextPts = pts + pointsToEarn;
+            localStorage.setItem("planetpals_points", nextPts.toString());
+            return nextPts;
+          });
+
+          // Show floating notice
+          const id = Math.random().toString(36).substring(2, 9);
+          setPointNotices((prev) => [
+            ...prev,
+            { id, text: `🌱 +${pointsToEarn} Eco Points earned for staying engaged!` }
+          ]);
+          setTimeout(() => {
+            setPointNotices((prev) => prev.filter((item) => item.id !== id));
+          }, 3000);
+
+          // Show general confetti celebration
+          setShowCelebration(true);
+          setTimeout(() => setShowCelebration(false), 3000);
+
+          localStorage.setItem("replay_hours_awarded", completedHours.toString());
+          setHoursAwarded(completedHours);
+        }
+
+        return nextTotal;
+      });
+
+      setTodayActiveSeconds((prevToday) => {
+        const nextToday = prevToday + 1;
+        localStorage.setItem("replay_today_active_seconds", nextToday.toString());
+        return nextToday;
+      });
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [isTabActive]);
 
   // Fetch demo list as a fallback options
   useEffect(() => {
@@ -641,7 +835,12 @@ export default function App() {
     };
 
     setScanHistory((prev) => [newHistoryItem, ...prev]);
-    setPoints((prev) => prev + earned);
+    addPoints(earned, "Scan Waste 🔍");
+    setScanStreak((prev) => {
+      const n = prev + 1;
+      localStorage.setItem("replay_scan_streak", n.toString());
+      return n;
+    });
 
     // Trigger visual confetti
     setShowCelebration(true);
@@ -713,11 +912,38 @@ export default function App() {
     );
   };
 
+  if (showSplash) {
+    return (
+      <AnimatePresence mode="wait">
+        <SplashScreen logoUrl={logoImg} onFinish={() => setShowSplash(false)} />
+      </AnimatePresence>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-emerald-50/40 flex flex-col font-sans text-gray-800 pb-24">
       
       {/* Dynamic Confetti Celebration Overlay */}
       {showCelebration && <Confetti />}
+
+      {/* Floating Eco Points Animations */}
+      <div className="pointer-events-none fixed inset-0 z-50 overflow-hidden">
+        <AnimatePresence>
+          {pointNotices.map((notice) => (
+            <motion.div
+              key={notice.id}
+              initial={{ opacity: 0, y: 150, scale: 0.8 }}
+              animate={{ opacity: 1, y: -200, scale: 1.1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 2.2, ease: "easeOut" }}
+              className="absolute left-1/2 -translate-x-1/2 bottom-20 bg-emerald-600 border-2 border-white text-white font-display font-black text-xs px-4 py-2 rounded-full shadow-lg flex items-center gap-1.5 whitespace-nowrap z-50"
+            >
+              <span>🌱</span>
+              <span>{notice.text}</span>
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
 
       {/* Header Bar */}
       <header className="sticky top-0 z-40 bg-white border-b-3 border-emerald-100 px-4 py-3 shadow-sm">
@@ -725,12 +951,12 @@ export default function App() {
           <div className="flex items-center gap-2">
             <img 
               src={logoImg} 
-              alt="Planet Pals Logo" 
+              alt="Re:Play Logo" 
               className="w-10 h-10 rounded-xl object-cover border-2 border-emerald-300 shadow-xs"
               referrerPolicy="no-referrer"
             />
             <div>
-              <h1 className="font-display font-black text-lg text-emerald-600 tracking-tight leading-none">Planet Pals</h1>
+              <h1 className="font-display font-black text-lg text-emerald-600 tracking-tight leading-none">Re:Play</h1>
               <p className="text-[10px] text-emerald-500 font-bold tracking-wide uppercase mt-0.5">Little Hands, Big Impact.</p>
             </div>
           </div>
@@ -826,7 +1052,7 @@ export default function App() {
                     <div>
                       <h4 className="font-display font-bold text-sky-800 text-sm">Parent & Child Co-play:</h4>
                       <p className="text-xs text-sky-700 mt-0.5 leading-relaxed">
-                        Hold an item like an old container or banana peel together, snap a photo below, and let Planet Pals classify it with dynamic educational YouTube video clubs!
+                        Hold an item like an old container or banana peel together, snap a photo below, and let Re:Play classify it with dynamic educational YouTube video clubs!
                       </p>
                     </div>
                   </div>
@@ -900,7 +1126,7 @@ export default function App() {
                               type="text"
                               value={manualItemName}
                               onChange={(e) => setManualItemName(e.target.value)}
-                              placeholder="e.g. plastic yogurt container, old shirt"
+                              placeholder="Enter the name of the waste item..."
                               className="w-full px-4 py-2.5 text-sm bg-white border-2 border-emerald-200 focus:border-emerald-500 focus:outline-none rounded-xl"
                               required
                             />
@@ -963,7 +1189,7 @@ export default function App() {
                             onClick={() => setShowManualForm(true)}
                             className="text-xs font-bold text-emerald-600 hover:underline flex items-center justify-center gap-1 bg-emerald-50 border-2 border-emerald-200 rounded-2xl py-3 px-4 transition-all"
                           >
-                            📝 Sort Item Manually (Fallback)
+                            📝 Type the Name of the Object
                           </button>
                         </div>
                       )}
@@ -1036,12 +1262,12 @@ export default function App() {
                         <div className="bg-white rounded-3xl border-3 border-emerald-300 p-8 shadow-md text-center flex flex-col items-center space-y-4">
                           <div className="relative">
                             <div className="w-20 h-20 bg-emerald-50 rounded-full flex items-center justify-center border-3 border-emerald-200 animate-spin">
-                              <img src={logoImg} alt="Planet Pals Spinner" className="w-12 h-12 rounded-lg object-cover" referrerPolicy="no-referrer" />
+                              <img src={logoImg} alt="Re:Play Spinner" className="w-12 h-12 rounded-lg object-cover" referrerPolicy="no-referrer" />
                             </div>
                             <span className="absolute top-0 right-0 text-2xl animate-bounce">⚡</span>
                           </div>
                           <div>
-                            <h3 className="font-display font-bold text-xl text-gray-800">Planet Pals AI is Thinking...</h3>
+                            <h3 className="font-display font-bold text-xl text-gray-800">Re:Play AI is Thinking...</h3>
                             <p className="text-sm text-gray-500 mt-1">We are teaching {profile.name} how to sort this item!</p>
                           </div>
                         </div>
@@ -1083,7 +1309,7 @@ export default function App() {
                               }}
                               className="bg-emerald-500 hover:bg-emerald-600 text-white px-3 py-2 rounded-xl font-bold text-xs"
                             >
-                              Sort Manually 📝
+                              Type the Name of the Object 📝
                             </button>
                           </div>
                         </div>
@@ -1234,12 +1460,24 @@ export default function App() {
                             )}
                           </div>
 
+                          {/* CONTEXTUAL ACTION CARDS (RECYCLE / REUSE / COMPOST) */}
+                          {currentResult.category === "Dry/Recyclable" && (
+                            <>
+                              <RecycleCta onCompleteActivity={handleCompleteActivity} />
+                              <ReuseCta onCompleteActivity={handleCompleteActivity} />
+                            </>
+                          )}
+
+                          {currentResult.category === "Wet/Biodegradable" && (
+                            <CompostSuggestion onCompleteActivity={handleCompleteActivity} />
+                          )}
+
                           {/* YOUTUBE LEARNING RECOMMENDATIONS CARD */}
                           <div className="bg-white rounded-3xl border-3 border-rose-400 p-5 shadow-[0_5px_0_0_#f87171] space-y-4">
                             <div className="flex items-center gap-2 border-b-2 border-rose-100 pb-2">
                               <span className="text-2xl">📺</span>
                               <div>
-                                <h4 className="font-display font-black text-rose-800 text-sm">Planet Pals Video Club</h4>
+                                <h4 className="font-display font-black text-rose-800 text-sm">Re:Play Video Club</h4>
                                 <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Learn more about recycling!</p>
                               </div>
                             </div>
@@ -1339,6 +1577,98 @@ export default function App() {
                     </div>
                   </div>
 
+                  {/* TIME SPENT CARD */}
+                  <div className="bg-white rounded-3xl border-3 border-sky-500 p-5 shadow-[0_6px_0_0_#0ea5e9] space-y-4">
+                    <div className="flex items-center justify-between border-b border-sky-100 pb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-2xl text-sky-500 animate-spin-slow">
+                          <Clock className="w-5 h-5 text-sky-500" />
+                        </span>
+                        <div>
+                          <h3 className="font-display font-black text-sky-950 text-sm flex items-center gap-1.5">
+                            ⏱ Time Spent
+                          </h3>
+                          <p className="text-[9px] text-gray-400 font-bold uppercase tracking-wider">Earn +20 points every active hour!</p>
+                        </div>
+                      </div>
+                      <span className="text-[9px] font-black text-sky-600 bg-sky-50 border border-sky-200 px-2.5 py-0.5 rounded-full uppercase">
+                        Live ⏱️
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between items-baseline py-1">
+                      <span className="text-xs font-bold text-gray-500">Total Active Exploration:</span>
+                      <motion.span
+                        key={totalActiveSeconds}
+                        initial={{ scale: 1.15, color: "#0ea5e9" }}
+                        animate={{ scale: 1, color: "#1e293b" }}
+                        transition={{ duration: 0.3 }}
+                        className="text-3xl font-display font-black text-gray-800"
+                      >
+                        {formatActiveTime(totalActiveSeconds)}
+                      </motion.span>
+                    </div>
+
+                    {/* Progress bar to next reward */}
+                    <div className="space-y-2 pt-1">
+                      <div className="w-full h-4 bg-gray-100 rounded-full overflow-hidden p-1 border-2 border-sky-100">
+                        <div
+                          style={{ width: `${((totalActiveSeconds % 3600) / 3600) * 100}%` }}
+                          className="h-full bg-sky-500 rounded-full transition-all duration-500"
+                        ></div>
+                      </div>
+                      <div className="text-[10px] font-bold text-sky-700 space-y-1">
+                        <p className="flex justify-between">
+                          <span>Progress: {Math.floor((totalActiveSeconds % 3600) / 60)} min / 60 min</span>
+                        </p>
+                        <p className="bg-sky-50 p-2 rounded-xl border border-sky-100 text-center font-black animate-pulse">
+                          {Math.ceil((3600 - (totalActiveSeconds % 3600)) / 60)} minutes until +20 Eco Points
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* LEARNING PROGRESS SECTION */}
+                  <div className="bg-white rounded-3xl border-3 border-amber-400 p-5 shadow-[0_6px_0_0_#fbbf24] space-y-4">
+                    <div className="flex items-center gap-2 border-b border-amber-100 pb-2">
+                      <span className="text-2.5xl">📈</span>
+                      <div>
+                        <h3 className="font-display font-black text-amber-900 text-sm">Learning Progress</h3>
+                        <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Real-Time Adventure Dashboard</p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3.5">
+                      <div className="bg-amber-50/50 p-3 rounded-2xl border border-amber-200 flex flex-col justify-between">
+                        <span className="text-[9px] uppercase font-bold text-amber-600 font-mono tracking-wider">Total Active Time</span>
+                        <p className="text-lg font-display font-black text-amber-900 mt-1">{formatActiveTime(totalActiveSeconds)}</p>
+                      </div>
+
+                      <div className="bg-amber-50/50 p-3 rounded-2xl border border-amber-200 flex flex-col justify-between">
+                        <span className="text-[9px] uppercase font-bold text-amber-600 font-mono tracking-wider">Today's Active Time</span>
+                        <p className="text-lg font-display font-black text-amber-900 mt-1">{formatActiveTime(todayActiveSeconds)}</p>
+                      </div>
+
+                      <div className="bg-amber-50/50 p-3 rounded-2xl border border-amber-200 flex flex-col justify-between">
+                        <span className="text-[9px] uppercase font-bold text-amber-600 font-mono tracking-wider">Points From Time</span>
+                        <p className="text-lg font-display font-black text-amber-950 mt-1">⭐ {hoursAwarded * 20} XP</p>
+                      </div>
+
+                      <div className="bg-amber-50/50 p-3 rounded-2xl border border-amber-200 flex flex-col justify-between">
+                        <span className="text-[9px] uppercase font-bold text-amber-600 font-mono tracking-wider">Current Streak</span>
+                        <p className="text-xs font-bold text-amber-800 mt-1 leading-relaxed">
+                          🔥 {loginStreak} Day Streak<br />
+                          📸 {scanStreak} Scans
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="bg-amber-50 border border-amber-200 p-3 rounded-2xl text-center">
+                      <span className="text-[10px] uppercase font-bold text-amber-600 font-mono tracking-wider block">Total Eco Points</span>
+                      <p className="text-2xl font-display font-black text-amber-800 mt-0.5">{points} XP</p>
+                    </div>
+                  </div>
+
                   {/* VOUCHER & REWARDS PANEL */}
                   <div className="bg-white rounded-3xl border-3 border-indigo-500 p-5 shadow-[0_6px_0_0_#6366f1] space-y-4">
                     <div className="flex items-center gap-2 border-b border-indigo-100 pb-2">
@@ -1368,71 +1698,215 @@ export default function App() {
                       </p>
                     </div>
 
-                    {/* Vouchers List */}
-                    <div className="space-y-3 pt-1">
-                      {vouchers.length === 0 ? (
-                        <div className="text-center py-4 bg-indigo-50/10 border border-dashed border-indigo-200 rounded-2xl text-xs text-gray-400 font-semibold">
-                          🎟️ No vouchers unlocked yet.<br />Reach 100 points to claim your first discount ticket!
-                        </div>
-                      ) : (
-                        vouchers.map((v) => (
-                          <div
-                            key={v.id}
-                            className={`p-4 rounded-2xl border-2 border-indigo-100 flex flex-col justify-between gap-3 relative overflow-hidden transition-all ${
-                              v.used 
-                                ? "bg-gray-50 border-gray-200 opacity-60 scale-98" 
-                                : "bg-gradient-to-r from-indigo-50/60 to-purple-50/60 hover:shadow-xs border-indigo-200"
+                    {/* Store Sub-tabs selector */}
+                    <div className="flex bg-indigo-50 p-1 rounded-2xl border-2 border-indigo-100 gap-1.5">
+                      <button
+                        onClick={() => setRewardTab("redeem")}
+                        className={`flex-1 py-2 text-xs font-black rounded-xl transition-all ${
+                          rewardTab === "redeem"
+                            ? "bg-indigo-500 text-white shadow-sm"
+                            : "text-indigo-700 hover:bg-indigo-100/50"
+                        }`}
+                      >
+                        Redeem Rewards 🌟
+                      </button>
+                      <button
+                        onClick={() => setRewardTab("my")}
+                        className={`flex-1 py-2 text-xs font-black rounded-xl transition-all flex items-center justify-center gap-1.5 ${
+                          rewardTab === "my"
+                            ? "bg-indigo-500 text-white shadow-sm"
+                            : "text-indigo-700 hover:bg-indigo-100/50"
+                        }`}
+                      >
+                        My Rewards 🎟️
+                        {vouchers.length > 0 && (
+                          <span className="bg-rose-500 text-white font-mono text-[9px] font-black w-4.5 h-4.5 rounded-full flex items-center justify-center animate-pulse">
+                            {vouchers.length}
+                          </span>
+                        )}
+                      </button>
+                    </div>
+
+                    {/* REDEEM STORE TAB */}
+                    {rewardTab === "redeem" && (
+                      <div className="space-y-4 pt-1">
+                        {/* Category Filters */}
+                        <div className="flex flex-wrap gap-1.5 justify-start">
+                          <button
+                            onClick={() => setRewardCat("all")}
+                            className={`px-2.5 py-1 text-[10px] font-bold rounded-lg border-2 transition-all ${
+                              rewardCat === "all"
+                                ? "bg-indigo-500 text-white border-indigo-600 shadow-2xs"
+                                : "bg-white text-gray-600 border-gray-100 hover:border-indigo-200"
                             }`}
                           >
-                            {/* Watermark/Used stamp */}
-                            {v.used && (
-                              <div className="absolute top-2 right-4 border-3 border-rose-500 text-rose-500 text-[10px] font-black uppercase tracking-widest py-0.5 px-2 rounded-md rotate-12 select-none">
-                                Used ✅
-                              </div>
-                            )}
+                            All
+                          </button>
+                          <button
+                            onClick={() => setRewardCat("toys")}
+                            className={`px-2.5 py-1 text-[10px] font-bold rounded-lg border-2 transition-all flex items-center gap-1 ${
+                              rewardCat === "toys"
+                                ? "bg-indigo-500 text-white border-indigo-600 shadow-2xs"
+                                : "bg-white text-gray-600 border-gray-100 hover:border-indigo-200"
+                            }`}
+                          >
+                            🧸 Toys
+                          </button>
+                          <button
+                            onClick={() => setRewardCat("stationery")}
+                            className={`px-2.5 py-1 text-[10px] font-bold rounded-lg border-2 transition-all flex items-center gap-1 ${
+                              rewardCat === "stationery"
+                                ? "bg-indigo-500 text-white border-indigo-600 shadow-2xs"
+                                : "bg-white text-gray-600 border-gray-100 hover:border-indigo-200"
+                            }`}
+                          >
+                            📚 Stationery
+                          </button>
+                          <button
+                            onClick={() => setRewardCat("food")}
+                            className={`px-2.5 py-1 text-[10px] font-bold rounded-lg border-2 transition-all flex items-center gap-1 ${
+                              rewardCat === "food"
+                                ? "bg-indigo-500 text-white border-indigo-600 shadow-2xs"
+                                : "bg-white text-gray-600 border-gray-100 hover:border-indigo-200"
+                            }`}
+                          >
+                            🍔 Food
+                          </button>
+                        </div>
 
-                            <div>
-                              <div className="flex justify-between items-start">
-                                <span className="bg-indigo-600 text-white text-[9px] font-bold px-2 py-0.5 rounded-full uppercase font-mono">
-                                  {v.discount}
-                                </span>
-                                <span className="text-[9px] text-gray-400 font-semibold">{v.unlockedAt}</span>
-                              </div>
-                              <h4 className="font-display font-bold text-sm text-gray-800 mt-2">{v.title}</h4>
-                              <p className="text-[11px] text-gray-500 mt-0.5 leading-relaxed">{v.description}</p>
-                            </div>
+                        {/* Store Cards list */}
+                        <div className="space-y-3">
+                          {REWARD_PRODUCTS.filter((p) => rewardCat === "all" || p.category === rewardCat).map((prod) => {
+                            const isLocked = points < prod.cost;
+                            
+                            return (
+                              <div
+                                key={prod.id}
+                                className="bg-indigo-50/20 border-2 border-indigo-100 rounded-2.5xl p-3 flex gap-3 items-center relative overflow-hidden text-left"
+                              >
+                                <div className="w-16 h-16 rounded-xl overflow-hidden shrink-0 border border-indigo-100">
+                                  <img src={prod.image} alt={prod.title} className="w-full h-full object-cover" />
+                                </div>
 
-                            <hr className="border-indigo-100/40" />
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex justify-between items-start gap-1">
+                                    <h4 className="font-display font-bold text-xs text-indigo-900 truncate">{prod.title}</h4>
+                                    <span className="bg-indigo-100 text-indigo-700 text-[8px] font-black px-1.5 py-0.5 rounded-full uppercase shrink-0 font-mono">
+                                      {prod.discount}
+                                    </span>
+                                  </div>
+                                  <p className="text-[10px] text-gray-500 line-clamp-2 leading-relaxed mt-0.5 font-medium">{prod.description}</p>
+                                  
+                                  <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-indigo-100/30">
+                                    <span className="text-xs font-black text-amber-500 flex items-center gap-0.5 font-mono">
+                                      ⭐ {prod.cost} XP
+                                    </span>
 
-                            <div className="flex gap-2 items-center justify-between">
-                              <div className="bg-white/70 border border-indigo-150 px-3 py-1.5 rounded-xl font-mono text-xs font-bold text-indigo-700 tracking-wider flex items-center gap-2 select-all">
-                                <code>{v.code}</code>
+                                    <button
+                                      disabled={isLocked}
+                                      onClick={() => {
+                                        // Deduct points
+                                        setPoints(prev => prev - prod.cost);
+                                        // Add to vouchers
+                                        const code = `PLAY-${prod.category.toUpperCase().substring(0,3)}-${Math.random().toString(36).substring(2,6).toUpperCase()}`;
+                                        const newV: Voucher = {
+                                          id: `v_store_${Date.now()}`,
+                                          code,
+                                          title: prod.title,
+                                          description: prod.description,
+                                          discount: prod.discount,
+                                          unlockedAt: new Date().toLocaleDateString(),
+                                          used: false
+                                        };
+                                        setVouchers(prev => [newV, ...prev]);
+                                        setLatestVoucher(newV);
+                                        setShowVoucherModal(true);
+                                        addPoints(0, `Unlocked ${prod.title}! 🎟️`);
+                                      }}
+                                      className={`px-3 py-1.5 rounded-xl text-[10px] font-black transition-all ${
+                                        isLocked
+                                          ? "bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed"
+                                          : "bg-indigo-500 hover:bg-indigo-600 text-white border-b-2 border-indigo-700 shadow-2xs active:scale-95"
+                                      }`}
+                                    >
+                                      {isLocked ? "Locked 🔒" : "Redeem 🎁"}
+                                    </button>
+                                  </div>
+                                </div>
                               </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
-                              <div className="flex gap-1.5 shrink-0">
-                                <button
-                                  onClick={() => handleCopyCode(v)}
-                                  className="bg-indigo-500 hover:bg-indigo-600 text-white p-2 rounded-xl text-xs font-bold shadow-2xs flex items-center gap-1 transition-transform active:scale-95"
-                                  title="Copy Code"
-                                >
-                                  {copiedVoucherId === v.id ? "Copied! 👍" : <Copy className="w-3.5 h-3.5" />}
-                                </button>
-                                <button
-                                  onClick={() => handleToggleVoucherUsed(v.id)}
-                                  className={`px-3 py-2 rounded-xl text-[10px] font-bold transition-all ${
-                                    v.used
-                                      ? "bg-gray-200 text-gray-500 border border-gray-300"
-                                      : "bg-emerald-500 hover:bg-emerald-600 text-white border-b-2 border-emerald-700 shadow-2xs"
-                                  }`}
-                                >
-                                  {v.used ? "Reset" : "Redeem"}
-                                </button>
-                              </div>
-                            </div>
+                    {/* MY REWARDS TAB */}
+                    {rewardTab === "my" && (
+                      <div className="space-y-3 pt-1">
+                        {vouchers.length === 0 ? (
+                          <div className="text-center py-6 bg-indigo-50/10 border border-dashed border-indigo-200 rounded-2xl text-xs text-gray-400 font-semibold">
+                            🎟️ No vouchers unlocked yet.<br />Earn or redeem points to get your first reward!
                           </div>
-                        ))
-                      )}
-                    </div>
+                        ) : (
+                          vouchers.map((v) => (
+                            <div
+                              key={v.id}
+                              className={`p-4 rounded-2xl border-2 border-indigo-100 flex flex-col justify-between gap-3 relative overflow-hidden transition-all text-left ${
+                                v.used 
+                                  ? "bg-gray-50 border-gray-200 opacity-60 scale-98" 
+                                  : "bg-gradient-to-r from-indigo-50/60 to-purple-50/60 hover:shadow-xs border-indigo-200"
+                              }`}
+                            >
+                              {/* Watermark/Used stamp */}
+                              {v.used && (
+                                <div className="absolute top-2 right-4 border-3 border-rose-500 text-rose-500 text-[10px] font-black uppercase tracking-widest py-0.5 px-2 rounded-md rotate-12 select-none">
+                                  Used ✅
+                                </div>
+                              )}
+
+                              <div>
+                                <div className="flex justify-between items-start">
+                                  <span className="bg-indigo-600 text-white text-[9px] font-bold px-2 py-0.5 rounded-full uppercase font-mono">
+                                    {v.discount}
+                                  </span>
+                                  <span className="text-[9px] text-gray-400 font-semibold">{v.unlockedAt}</span>
+                                </div>
+                                <h4 className="font-display font-bold text-sm text-gray-800 mt-2">{v.title}</h4>
+                                <p className="text-[11px] text-gray-500 mt-0.5 leading-relaxed font-medium">{v.description}</p>
+                              </div>
+
+                              <hr className="border-indigo-100/40" />
+
+                              <div className="flex gap-2 items-center justify-between">
+                                <div className="bg-white/70 border border-indigo-150 px-3 py-1.5 rounded-xl font-mono text-xs font-bold text-indigo-700 tracking-wider flex items-center gap-2 select-all">
+                                  <code>{v.code}</code>
+                                </div>
+
+                                <div className="flex gap-1.5 shrink-0">
+                                  <button
+                                    onClick={() => handleCopyCode(v)}
+                                    className="bg-indigo-500 hover:bg-indigo-600 text-white p-2 rounded-xl text-xs font-bold shadow-2xs flex items-center gap-1 transition-transform active:scale-95"
+                                    title="Copy Code"
+                                  >
+                                    {copiedVoucherId === v.id ? "Copied! 👍" : <Copy className="w-3.5 h-3.5" />}
+                                  </button>
+                                  <button
+                                    onClick={() => handleToggleVoucherUsed(v.id)}
+                                    className={`px-3 py-2 rounded-xl text-[10px] font-bold transition-all ${
+                                      v.used
+                                        ? "bg-gray-200 text-gray-500 border border-gray-300"
+                                        : "bg-emerald-500 hover:bg-emerald-600 text-white border-b-2 border-emerald-700 shadow-2xs"
+                                    }`}
+                                  >
+                                    {v.used ? "Reset" : "Redeem"}
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Badges Section */}
@@ -1493,7 +1967,7 @@ export default function App() {
                       Check which category waste goes into instantly.
                     </p>
                     <span className="inline-block mt-3 bg-amber-50 border border-amber-200 text-amber-800 font-bold text-[10px] px-2.5 py-1 rounded-md">
-                      ⚠️ Planet Pals Guidelines — check what is available in your local area!
+                      ⚠️ Re:Play Guidelines — check what is available in your local area!
                     </span>
                   </div>
 
@@ -1564,6 +2038,57 @@ export default function App() {
                       <p className="text-[10px] text-gray-400 mt-1 font-semibold">
                         (Estimated as 0.2 kg saved per scanned item)
                       </p>
+                    </div>
+                  </div>
+
+                  {/* TIME SPENT CARD (DASHBOARD SYNC) */}
+                  <div className="bg-white rounded-3xl border-3 border-sky-500 p-5 shadow-[0_6px_0_0_#0ea5e9] space-y-4">
+                    <div className="flex items-center justify-between border-b border-sky-100 pb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-2xl text-sky-500 animate-spin-slow">
+                          <Clock className="w-5 h-5 text-sky-500" />
+                        </span>
+                        <div>
+                          <h3 className="font-display font-black text-sky-950 text-sm flex items-center gap-1.5">
+                            ⏱ Time Spent
+                          </h3>
+                          <p className="text-[9px] text-gray-400 font-bold uppercase tracking-wider">Earn +20 points every active hour!</p>
+                        </div>
+                      </div>
+                      <span className="text-[9px] font-black text-sky-600 bg-sky-50 border border-sky-200 px-2.5 py-0.5 rounded-full uppercase">
+                        Live ⏱️
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between items-baseline py-1">
+                      <span className="text-xs font-bold text-gray-500">Total Active Exploration:</span>
+                      <motion.span
+                        key={totalActiveSeconds}
+                        initial={{ scale: 1.15, color: "#0ea5e9" }}
+                        animate={{ scale: 1, color: "#1e293b" }}
+                        transition={{ duration: 0.3 }}
+                        className="text-3xl font-display font-black text-gray-800"
+                      >
+                        {formatActiveTime(totalActiveSeconds)}
+                      </motion.span>
+                    </div>
+
+                    {/* Progress bar to next reward */}
+                    <div className="space-y-2 pt-1">
+                      <div className="w-full h-4 bg-gray-100 rounded-full overflow-hidden p-1 border-2 border-sky-100">
+                        <div
+                          style={{ width: `${((totalActiveSeconds % 3600) / 3600) * 100}%` }}
+                          className="h-full bg-sky-500 rounded-full transition-all duration-500"
+                        ></div>
+                      </div>
+                      <div className="text-[10px] font-bold text-sky-700 space-y-1">
+                        <p className="flex justify-between">
+                          <span>Progress: {Math.floor((totalActiveSeconds % 3600) / 60)} min / 60 min</span>
+                        </p>
+                        <p className="bg-sky-50 p-2 rounded-xl border border-sky-100 text-center font-black animate-pulse">
+                          {Math.ceil((3600 - (totalActiveSeconds % 3600)) / 60)} minutes until +20 Eco Points
+                        </p>
+                      </div>
                     </div>
                   </div>
 
@@ -1692,6 +2217,18 @@ export default function App() {
                   </div>
                 </div>
               )}
+
+              {/* TAB: LEADERBOARD */}
+              {activeTab === "leaderboard" && (
+                <div className="space-y-6">
+                  <LeaderboardView
+                    points={points}
+                    profile={profile}
+                    loginStreak={loginStreak}
+                    scanStreak={scanStreak}
+                  />
+                </div>
+              )}
             </motion.div>
           )}
         </AnimatePresence>
@@ -1721,6 +2258,17 @@ export default function App() {
             >
               <Award className="w-5 h-5" />
               <span className="text-[10px] leading-none font-bold">Adventure</span>
+            </button>
+
+            {/* Tab: Leaderboard */}
+            <button
+              onClick={() => setActiveTab("leaderboard")}
+              className={`flex flex-col items-center gap-1 flex-1 transition-all ${
+                activeTab === "leaderboard" ? "text-emerald-500 scale-110 font-black" : "text-gray-400 font-medium"
+              }`}
+            >
+              <Trophy className="w-5 h-5" />
+              <span className="text-[10px] leading-none font-bold">Leaders</span>
             </button>
 
             {/* Tab 3: Directory */}
